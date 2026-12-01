@@ -41,6 +41,12 @@ import kotlin.math.roundToLong
 @UnstableApi
 object Renderer {
 
+    /**
+     * The saved sound starts this much later than the picture (the AAC encoder's start-up delay), so the song part
+     * begins this much further in: measured on the emulator with a click track, cuts came 55 ms before the clicks.
+     */
+    private const val SOUND_LEAD_S = 0.05
+
     suspend fun render(
         context: Context,
         a: SongAnalysis,
@@ -61,7 +67,7 @@ object Renderer {
         // the song part, cut sample-exact from the start of the file (see AudioDecoder.writeWavSegment)
         val songPart = File(context.cacheDir, "rc_song_part.wav")
         val reelSec = shots.last().t1 - shots.first().t0
-        withContext(Dispatchers.IO) { AudioDecoder.writeWavSegment(context, songUri, a.start, reelSec + 0.5, songPart) }
+        withContext(Dispatchers.IO) { AudioDecoder.writeWavSegment(context, songUri, a.start + SOUND_LEAD_S, reelSec + 0.5, songPart) }
         val partUri = Uri.fromFile(songPart)
         export(context, { buildComposition(context, a, style, shots, partUri, width, height, title, photos, songFromStart = true) }, out, width, onProgress)
     }
