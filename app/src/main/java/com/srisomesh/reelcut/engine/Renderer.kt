@@ -52,7 +52,14 @@ object Renderer {
         height: Int,
         title: String = "",
         onProgress: (Float) -> Unit,
-    ) = export(context, { buildComposition(context, a, style, shots, songUri, width, height, title) }, out, width, onProgress)
+    ) {
+        // every photo cropped to the reel size first (see PhotoPrep)
+        val photos = HashMap<Uri, Uri>()
+        for (m in shots.mapNotNull { it.media }.filter { it.isImage }.distinctBy { it.uri }) {
+            photos[m.uri] = PhotoPrep.prepare(context, m.uri, width, height)
+        }
+        export(context, { buildComposition(context, a, style, shots, songUri, width, height, title, photos) }, out, width, onProgress)
+    }
 
     /**
      * Encodes a composition to an MP4 (auto reels and timeline projects). [make] builds it; it is called again
@@ -133,6 +140,7 @@ object Renderer {
 
     private fun buildComposition(
         context: Context, a: SongAnalysis, style: Style, shots: List<Shot>, songUri: Uri, width: Int, height: Int, title: String,
+        photos: Map<Uri, Uri>,
     ): Composition {
         // Shot lengths in ms. A clip shorter than its shot gives the rest to the next shot, so cuts stay on time.
         val durs = LongArray(shots.size) { ((shots[it].t1 - shots[it].t0) * 1000).roundToLong() }
@@ -155,7 +163,7 @@ object Renderer {
             val m = shots[i].media!!
             val effects = Effects(emptyList<AudioProcessor>(), listOf<Effect>(present, LookEffect(fx)))
             return if (m.isImage) {
-                val mi = MediaItem.Builder().setUri(m.uri).setImageDurationMs(lenMs).build()
+                val mi = MediaItem.Builder().setUri(photos[m.uri] ?: m.uri).setImageDurationMs(lenMs).build()
                 EditedMediaItem.Builder(mi).setFrameRate(30).setEffects(effects).build()
             } else {
                 val mi = MediaItem.Builder()
@@ -180,7 +188,7 @@ object Renderer {
         val fadeMs = LongArray(shots.size)
         val lower = ArrayList<EditedMediaItem>()
         if (layered) {
-            val black = blackPicture(context)
+            val black = PhotoPrep.black(context, width, height)
             fun filler(ms: Long) {
                 if (ms <= 0) return
                 val mi = MediaItem.Builder().setUri(Uri.fromFile(black)).setImageDurationMs(ms).build()
@@ -261,16 +269,5 @@ object Renderer {
             }
             return OverlaySettings.Builder().setAlphaScale(alpha.toFloat()).build()
         }
-    }
-
-    /** A small black picture for the parts of the lower layer that are never seen. */
-    private fun blackPicture(context: Context): File {
-        val f = File(context.cacheDir, "rc_black.png")
-        if (!f.exists()) {
-            val b = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
-            b.eraseColor(android.graphics.Color.BLACK)
-            f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        }
-        return f
     }
 }
