@@ -43,6 +43,8 @@ d=sorted(round((c-min(clicks,key=lambda k:abs(k-c)))*1000) for c in cuts) if cli
 print("==SYNC cuts=%d clicks=%d offsets_ms=%s median=%s" % (len(cuts), len(clicks), d, d[len(d)//2] if d else None))
 PY
 fi
+# CapCut transitions up close: reel_1 from 1.5 s to 3.5 s at 15 frames a second
+[ -f emu-out/reel_1.mp4 ] && ffmpeg -v error -y -ss 1.5 -t 2 -i emu-out/reel_1.mp4 -vf "fps=15,scale=100:-1,tile=6x5" -frames:v 1 -q:v 5 emu-out/tr_1.jpg && echo "==B64 tr_1 $(base64 -w0 emu-out/tr_1.jpg)"
 # camera-photo reels in more detail (round circles must stay round)
 for r in 9 10; do
   [ -f emu-out/reel_$r.mp4 ] && ffmpeg -v error -y -i emu-out/reel_$r.mp4 -vf "fps=2,scale=120:-1,tile=6x5" -frames:v 1 -q:v 5 emu-out/cam_$r.jpg && echo "==B64 cam_$r $(base64 -w0 emu-out/cam_$r.jpg)"

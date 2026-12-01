@@ -189,7 +189,8 @@ object Renderer {
 
         // top layer: every shot in order
         val items = shots.mapIndexed { i, sh ->
-            piece(i, (sh.src0 * 1000).roundToLong(), durs[i], ShotFx(style, sh, sh.media!!.isImage, durs[i] / 1000.0, hitsFor(i), i == shots.size - 1, index = i))
+            piece(i, (sh.src0 * 1000).roundToLong(), durs[i], ShotFx(style, sh, sh.media!!.isImage, durs[i] / 1000.0, hitsFor(i), i == shots.size - 1,
+                index = i, nextTrans = shots.getOrNull(i + 1)?.trans ?: Trans.CUT))
         }
 
         // lower layer (only when there are dissolves / zoom-throughs): under each such cut the previous shot carries on

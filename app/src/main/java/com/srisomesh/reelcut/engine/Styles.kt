@@ -85,7 +85,16 @@ class Style(
     val maxShot: Double get() = when (pace) { Pace.SMOOTH -> 4.6; Pace.NORMAL -> 2.7; else -> Styles.MAX_SHOT }
 }
 
-enum class Trans { CUT, FLASH, FADE, ZOOM, WHIP, GLITCH }
+/**
+ * How a shot comes in. FADE / ZOOM = soft dissolves (smooth speed). The rest are CapCut-style fast transitions
+ * (owner, 1 Dec): ZOOM_IN (zoom blur), ZOOM_OUT, SWIPE, SPIN (spin blur), SHAKE, FLASH (white), RGB (colour split),
+ * BOUNCE; WHIP / GLITCH / CUT are kept for older plans and glitch looks.
+ */
+enum class Trans { CUT, FLASH, FADE, ZOOM, WHIP, GLITCH, ZOOM_IN, ZOOM_OUT, SWIPE, SPIN, SHAKE, RGB, BOUNCE;
+
+    /** The outgoing shot moves too in its last moment (zoom / swipe / spin run through the cut). */
+    val twoSided: Boolean get() = this == ZOOM_IN || this == ZOOM_OUT || this == SWIPE || this == SPIN
+}
 
 /** One cut of the reel. [b0]/[b1] are positions on the beat grid ([Styles.grid]), so edits stay on the beat. */
 data class Shot(
@@ -215,19 +224,21 @@ object Styles {
             val hot = hots.getOrElse(k) { false }
             var trans = Trans.CUT
             if (k > 0) {
-                // web page planShots: fast = flashes / glitches / whips on the beat; smooth = soft dissolves and gentle
-                // zooms only; normal = mostly dissolves
-                trans = when {
-                    s.energetic -> if (hot) {
-                        if (s.look.flash && r.nextDouble() < 0.5) Trans.FLASH
-                        else if (s.look.glitch && r.nextDouble() < 0.6) Trans.GLITCH else Trans.CUT
+                // smooth = soft dissolves and gentle zooms only. Fast and normal (owner, 1 Dec): a CapCut-style transition
+                // on every cut - big ones on loud beats, lighter ones on the rest, never the same twice in a row
+                trans = if (s.smooth) {
+                    if (r.nextDouble() < 0.8) Trans.FADE else Trans.ZOOM
+                } else {
+                    val pool = if (hot) {
+                        listOf(Trans.ZOOM_IN, Trans.SPIN, Trans.ZOOM_IN) + (if (s.look.flash) listOf(Trans.FLASH) else emptyList()) +
+                            (if (s.look.glitch) listOf(Trans.GLITCH) else emptyList())
                     } else {
-                        if (r.nextDouble() < 0.3) Trans.WHIP
-                        else if (s.look.glitch && r.nextDouble() < 0.3) Trans.GLITCH else Trans.CUT
+                        listOf(Trans.SWIPE, Trans.SHAKE, Trans.BOUNCE, Trans.RGB, Trans.ZOOM_OUT) +
+                            (if (s.look.glitch) listOf(Trans.GLITCH) else emptyList())
                     }
-                    s.smooth -> if (r.nextDouble() < 0.8) Trans.FADE else Trans.ZOOM
-                    else -> if (s.look.glitch && r.nextDouble() < 0.3) Trans.GLITCH
-                        else if (r.nextDouble() < 0.7) Trans.FADE else Trans.ZOOM
+                    val prev = shots.lastOrNull()?.trans
+                    val choices = pool.filter { it != prev }.ifEmpty { pool }
+                    choices[(r.nextDouble() * choices.size).toInt().coerceAtMost(choices.size - 1)]
                 }
             }
             shots.add(

@@ -60,6 +60,18 @@ class PlanRulesTest {
     }
 
     @Test
+    fun fastAndNormalUseCapCutTransitions() {
+        val capcut = setOf(Trans.ZOOM_IN, Trans.ZOOM_OUT, Trans.SWIPE, Trans.SPIN, Trans.SHAKE, Trans.FLASH, Trans.RGB, Trans.BOUNCE, Trans.GLITCH)
+        for ((a, st, shots) in plans().filter { it.second.pace != Pace.SMOOTH }) {
+            assertEquals(Trans.CUT, shots.first().trans)
+            for (i in 1 until shots.size) {
+                assertTrue("bpm ${a.bpm} ${st.pace}: ${shots[i].trans}", shots[i].trans in capcut)
+                if (!st.look.glitch) assertTrue("no repeat in a row", shots[i].trans != shots[i - 1].trans || i == 1)
+            }
+        }
+    }
+
+    @Test
     fun autoPaceFollowsTheSong() {
         val soft = song(70.0, 15.0, 11.0, 1)                     // slow, dark -> smooth
         assertEquals(Pace.SMOOTH, Styles.songPace(soft))

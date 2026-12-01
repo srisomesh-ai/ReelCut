@@ -31,7 +31,12 @@ class ShotFx(
     val tOffset: Double = 0.0,
     val zoomTail: Boolean = false,
     val index: Int = 0,
+    /** How the next shot comes in: two-sided transitions start moving this shot just before the cut. */
+    val nextTrans: Trans = Trans.CUT,
 )
+
+/** Length of the outgoing half of a two-sided transition, and of the incoming moves (seconds). */
+private const val OUT_S = 0.12
 
 @UnstableApi
 class LookEffect(private val fx: ShotFx) : GlEffect {
@@ -51,6 +56,7 @@ class LookShaderProgram(private val fx: ShotFx, useHdr: Boolean) : BaseGlShaderP
     }
     private var width = 1080
     private var height = 1920
+    private var aspect = 1080f / 1920f
     private var firstUs = Long.MIN_VALUE
 
     init {
@@ -58,7 +64,7 @@ class LookShaderProgram(private val fx: ShotFx, useHdr: Boolean) : BaseGlShaderP
     }
 
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
-        width = inputWidth; height = inputHeight
+        width = inputWidth; height = inputHeight; aspect = inputWidth.toFloat() / inputHeight
         return Size(inputWidth, inputHeight)
     }
 
@@ -103,13 +109,57 @@ class LookShaderProgram(private val fx: ShotFx, useHdr: Boolean) : BaseGlShaderP
         var blur = 0.0
         var glitch = 0f
         var seed = 0f
+        var rot = 0.0          // radians
+        var zBlur = 0.0        // zoom blur
+        var rBlur = 0.0        // spin blur
+        var rgb = 0.0          // colour split
+        var sqX = 1.0
+        var sqY = 1.0
+        var mirror = 0f        // edges mirrored while the picture moves (no black corners)
         if (isTail) {
             // zoom-through: the old shot grows as the new one fades in over it
             if (fx.zoomTail) zoom += st.zoomAmt * ease(((t - fx.dur) / st.zoomLen).coerceIn(0.0, 1.0))   // from the cut on
-        } else when (sh.trans) {
-            Trans.WHIP -> if (t < 0.18) { val e = 1 - ease(t / 0.18); offX += 0.9 * e; blur = 0.012 * e }
-            Trans.GLITCH -> if (t < 0.16) { glitch = 1f; seed = (fx.index * 977 + floor(t * 60).toInt()).toFloat() }
-            else -> {}   // CUT; FLASH is drawn over the whole reel; FADE / ZOOM use the two video layers
+        } else {
+            // incoming: fast moves that settle within ~0.15-0.3 s of the cut (the cut is on the beat)
+            fun e(d: Double) = if (t < d) 1 - ease(t / d) else 0.0
+            when (sh.trans) {
+                Trans.WHIP -> if (t < 0.18) { val k = e(0.18); offX += 0.9 * k; blur = 0.012 * k }
+                Trans.GLITCH -> if (t < 0.16) { glitch = 1f; seed = (fx.index * 977 + floor(t * 60).toInt()).toFloat() }
+                Trans.ZOOM_IN -> { val k = e(0.16); zoom *= 1 + 0.6 * k; zBlur = 0.35 * k; if (k > 0) mirror = 1f }
+                Trans.ZOOM_OUT -> { val k = e(0.16); zoom *= 1 - 0.3 * k; zBlur = 0.3 * k; if (k > 0) mirror = 1f }
+                Trans.SWIPE -> { val k = e(0.15); offX += 0.8 * k; blur = 0.02 * k; if (k > 0) mirror = 1f }
+                Trans.SPIN -> { val k = e(0.18); rot = -1.2 * k; zoom *= 1 + 0.4 * k; rBlur = 0.35 * k; if (k > 0) mirror = 1f }
+                Trans.SHAKE -> {
+                    val k = exp(-t / 0.08)
+                    offX += 0.04 * k * sin(t * 120); offY += 0.03 * k * cos(t * 97); zoom *= 1 + 0.08 * k
+                    if (k > 0.02) mirror = 1f
+                }
+                Trans.FLASH -> zoom *= 1 + 0.12 * exp(-t / 0.08)
+                Trans.RGB -> {
+                    rgb = 0.025 * e(0.2)
+                    if (t < 0.08) { glitch = 1f; seed = (fx.index * 977 + floor(t * 60).toInt()).toFloat() }
+                }
+                Trans.BOUNCE -> {
+                    // a short squash-and-pop, settled in 0.3 s
+                    val s = if (t < 0.3) 0.08 * exp(-t / 0.1) * cos(t * 40) else 0.0
+                    sqX = 1 + s; sqY = 1 - s; zoom *= 1 + 0.06 * exp(-t / 0.08)
+                }
+                else -> {}   // CUT; FADE / ZOOM use the two video layers
+            }
+            // outgoing: this shot already starts the next shot's zoom / swipe / spin just before the cut
+            val left = fx.dur - t
+            if (fx.nextTrans.twoSided && left < OUT_S) {
+                val u = (1 - left / OUT_S).coerceIn(0.0, 1.0)
+                val k = u * u
+                mirror = 1f
+                when (fx.nextTrans) {
+                    Trans.ZOOM_IN -> { zoom *= 1 + 0.8 * k; zBlur = 0.35 * k }
+                    Trans.ZOOM_OUT -> { zoom *= 1 - 0.35 * k; zBlur = 0.3 * k }
+                    Trans.SWIPE -> { offX -= 0.8 * k; blur = 0.02 * k }
+                    Trans.SPIN -> { rot = 1.2 * k; zoom *= 1 + 0.4 * k; rBlur = 0.35 * k }
+                    else -> {}
+                }
+            }
         }
 
         try {
@@ -118,6 +168,13 @@ class LookShaderProgram(private val fx: ShotFx, useHdr: Boolean) : BaseGlShaderP
             program.setFloatUniform("uZoom", zoom.toFloat())
             program.setFloatsUniform("uOffset", floatArrayOf(offX.toFloat(), offY.toFloat()))
             program.setFloatUniform("uBlur", blur.toFloat())
+            program.setFloatUniform("uRot", rot.toFloat())
+            program.setFloatUniform("uZBlur", zBlur.toFloat())
+            program.setFloatUniform("uRBlur", rBlur.toFloat())
+            program.setFloatUniform("uRgb", rgb.toFloat())
+            program.setFloatsUniform("uSquash", floatArrayOf(sqX.toFloat(), sqY.toFloat()))
+            program.setFloatUniform("uMirror", mirror)
+            program.setFloatUniform("uAspect", aspect)
             program.setFloatUniform("uGlitch", glitch)
             program.setFloatUniform("uSeed", seed)
             program.setFloatUniform("uSepia", look.sepia)
@@ -152,6 +209,13 @@ uniform sampler2D uTexSampler;
 uniform float uZoom;
 uniform vec2 uOffset;
 uniform float uBlur;
+uniform float uRot;
+uniform float uZBlur;
+uniform float uRBlur;
+uniform float uRgb;
+uniform vec2 uSquash;
+uniform float uMirror;
+uniform float uAspect;
 uniform float uGlitch;
 uniform float uSeed;
 uniform float uSepia;
@@ -162,13 +226,32 @@ uniform float uMono;
 varying vec2 vTexSamplingCoord;
 
 vec3 samp(vec2 uv) {
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec3(0.0);
+  if (uMirror > 0.5) uv = 1.0 - abs(1.0 - mod(uv, 2.0));
+  else if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec3(0.0);
   return texture2D(uTexSampler, uv).rgb;
 }
 float h1(float x) { return fract(sin(x) * 43758.5453); }
+// screen point -> picture point: squash (bounce), spin (in true pixel shape, no skew), zoom, then pan
+vec2 mapUv(vec2 v, float zoom, float rot) {
+  vec2 d = (v - 0.5) / uSquash;
+  d.x *= uAspect;
+  float cr = cos(rot), sr = sin(rot);
+  d = vec2(cr * d.x - sr * d.y, sr * d.x + cr * d.y);
+  d.x /= uAspect;
+  return d / zoom + 0.5 - uOffset;
+}
 void main() {
-  vec2 uv = (vTexSamplingCoord - 0.5) / uZoom + 0.5 - uOffset;
+  vec2 uv = mapUv(vTexSamplingCoord, uZoom, uRot);
   vec3 c = samp(uv);
+  if (uZBlur > 0.0001 || uRBlur > 0.0001) {
+    // zoom blur / spin blur: average along the motion
+    vec3 acc = c;
+    for (int i = 1; i < 8; i++) {
+      float f = float(i) / 7.0;
+      acc += samp(mapUv(vTexSamplingCoord, uZoom * (1.0 - uZBlur * f), uRot - uRBlur * f));
+    }
+    c = acc / 8.0;
+  }
   if (uBlur > 0.0001) {
     c = (c + samp(uv + vec2(uBlur, 0.0)) + samp(uv - vec2(uBlur, 0.0))
            + samp(uv + vec2(2.0 * uBlur, 0.0)) + samp(uv - vec2(2.0 * uBlur, 0.0))) / 5.0;
@@ -186,6 +269,11 @@ void main() {
     c = samp(uv - vec2(shift, 0.0));
     vec3 g = samp(uv - vec2(0.012, 0.0)) * 0.35;
     c = 1.0 - (1.0 - c) * (1.0 - g);
+  }
+  if (uRgb > 0.0001) {
+    // colour split: red and blue pulled apart
+    c.r = samp(uv + vec2(uRgb, 0.0)).r;
+    c.b = samp(uv - vec2(uRgb, 0.0)).b;
   }
   // colour filter, in the web page's order: sepia, contrast, saturation, brightness (mono = grayscale)
   vec3 sep = vec3(dot(c, vec3(0.393, 0.769, 0.189)), dot(c, vec3(0.349, 0.686, 0.168)), dot(c, vec3(0.272, 0.534, 0.131)));
