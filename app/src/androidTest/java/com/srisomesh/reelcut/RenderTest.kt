@@ -37,12 +37,15 @@ class RenderTest {
         val outDir = File(ctx.filesDir, "test-out").apply { mkdirs(); listFiles()?.filter { it.name.startsWith("reel_") }?.forEach { it.delete() } }
         val names = assets.list("")!!.filter { it.endsWith(".mp4") || it.endsWith(".jpg") || it.endsWith(".mp3") || it.endsWith(".m4a") }
         names.forEach { n -> assets.open(n).use { i -> File(inDir, n).outputStream().use { i.copyTo(it) } } }
-        val media = names.filter { it.endsWith(".mp4") || it.endsWith(".jpg") }.sorted().map { Uri.fromFile(File(inDir, it)) }
+        val mediaNames = names.filter { it.endsWith(".mp4") || it.endsWith(".jpg") }.sorted()
+        // cam_*.jpg = big phone-camera photos (landscape, portrait, stored sideways with a turn note): only in their own runs
+        val media = mediaNames.filter { !it.startsWith("cam_") }.map { Uri.fromFile(File(inDir, it)) }
+        val camMedia = mediaNames.filter { it.startsWith("cam_") || it == "clip1.mp4" }.map { Uri.fromFile(File(inDir, it)) }
         val report = StringBuilder()
 
         data class Run(
             val song: String, val len: Double, val look: String?,
-            val opts: ReelOptions = ReelOptions(), val edited: Boolean = false,
+            val opts: ReelOptions = ReelOptions(), val edited: Boolean = false, val cam: Boolean = false,
         )
         val runs = listOf(
             Run("song_fast.mp3", 15.0, null),
@@ -53,13 +56,15 @@ class RenderTest {
             Run("song_slow.m4a", 15.0, "vintage", ReelOptions(Pace.SMOOTH, Shape.SQUARE)), // grain, light leak, 1:1
             Run("song_fast.mp3", 15.0, "sunset", ReelOptions(Pace.NORMAL, Shape.WIDE)),    // colour wash, 16:9
             Run("song_long.m4a", 120.0, null, ReelOptions(Pace.SMOOTH, title = "Two Minutes")), // 2-minute reel (23 Nov)
+            Run("song_fast.mp3", 15.0, "teal", ReelOptions(Pace.NORMAL), cam = true),   // big camera photos, plain cuts
+            Run("song_slow.m4a", 15.0, "teal", ReelOptions(Pace.SMOOTH), cam = true),   // big camera photos, dissolves
         )
         for ((i, run) in runs.withIndex()) {
             val songName = run.song
             val len = run.len
             val look = run.look
             val t0 = System.currentTimeMillis()
-            val session = ReelEngine.prepare(ctx, media, Uri.fromFile(File(inDir, songName)), len) { s, p -> Log.i("RCTEST", "$s $p") }
+            val session = ReelEngine.prepare(ctx, if (run.cam) camMedia else media, Uri.fromFile(File(inDir, songName)), len) { s, p -> Log.i("RCTEST", "$s $p") }
             val t1 = System.currentTimeMillis()
             val out = File(outDir, "reel_${i + 1}.mp4")
             var plan = ReelEngine.plan(session, 0, look, run.opts)
