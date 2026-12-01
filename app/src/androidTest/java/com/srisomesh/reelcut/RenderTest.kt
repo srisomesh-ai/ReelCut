@@ -58,6 +58,7 @@ class RenderTest {
             Run("song_long.m4a", 120.0, null, ReelOptions(Pace.SMOOTH, title = "Two Minutes")), // 2-minute reel (23 Nov)
             Run("song_fast.mp3", 15.0, "teal", ReelOptions(Pace.NORMAL), cam = true),   // big camera photos, plain cuts
             Run("song_slow.m4a", 15.0, "teal", ReelOptions(Pace.SMOOTH), cam = true),   // big camera photos, dissolves
+            Run("click_vbr.mp3", 15.0, "street", ReelOptions(Pace.FAST)),  // VBR MP3 click track: cuts must land on the clicks
         )
         for ((i, run) in runs.withIndex()) {
             val songName = run.song

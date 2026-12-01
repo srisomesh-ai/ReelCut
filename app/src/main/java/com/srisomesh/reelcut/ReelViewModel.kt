@@ -189,19 +189,28 @@ class ReelViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun setMedia(uris: List<Uri>) { pendingMedia = uris }
 
+    /** The setup screen the reel was made from: Back from the reel returns there (owner, 1 Dec). */
+    private var lastSetup: Screen.Setup? = null
+    /** Clips + song + length of [session], so making the reel again with other settings skips the analysis. */
+    private var sessionKey: Triple<List<Uri>, Uri, Int>? = null
+
     /** Setup -> Make reel. */
     fun start() {
         val media = pendingMedia
         val song = pendingSong ?: return
         if (media.size < 2) { say("Pick at least 2 clips or photos"); return }
+        lastSetup = screen.value as? Screen.Setup
         variation = 0
         lookKey = null
+        val key = Triple(media, song, reelLen.value)
+        val reuse = session?.takeIf { sessionKey == key }
         session = null
         job?.cancel()
         screen.value = Screen.Working("Starting", 0f)
         job = viewModelScope.launch {
             try {
-                session = ReelEngine.prepare(app, media, song, reelLen.value.toDouble()) { st, p -> update(st, p) }
+                session = reuse ?: ReelEngine.prepare(app, media, song, reelLen.value.toDouble()) { st, p -> update(st, p) }
+                sessionKey = key
                 newPlan()
                 renderPreview()
             } catch (c: CancellationException) {
@@ -408,7 +417,8 @@ class ReelViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun back() {
         when (screen.value) {
-            is Screen.Working, is Screen.Result -> { job?.cancel(); screen.value = Screen.Home }
+            // back to the settings (cut speed, shape, title), clips and song kept (owner, 1 Dec)
+            is Screen.Working, is Screen.Result -> { job?.cancel(); screen.value = lastSetup ?: Screen.Home }
             is Screen.Viewer, is Screen.Setup -> screen.value = Screen.Home
             is Screen.YouTube -> {
                 ytJob?.cancel()

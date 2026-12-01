@@ -58,7 +58,12 @@ object Renderer {
         for (m in shots.mapNotNull { it.media }.filter { it.isImage }.distinctBy { it.uri }) {
             photos[m.uri] = PhotoPrep.prepare(context, m.uri, width, height)
         }
-        export(context, { buildComposition(context, a, style, shots, songUri, width, height, title, photos) }, out, width, onProgress)
+        // the song part, cut sample-exact from the start of the file (see AudioDecoder.writeWavSegment)
+        val songPart = File(context.cacheDir, "rc_song_part.wav")
+        val reelSec = shots.last().t1 - shots.first().t0
+        withContext(Dispatchers.IO) { AudioDecoder.writeWavSegment(context, songUri, a.start, reelSec + 0.5, songPart) }
+        val partUri = Uri.fromFile(songPart)
+        export(context, { buildComposition(context, a, style, shots, partUri, width, height, title, photos, songFromStart = true) }, out, width, onProgress)
     }
 
     /**
@@ -140,7 +145,7 @@ object Renderer {
 
     private fun buildComposition(
         context: Context, a: SongAnalysis, style: Style, shots: List<Shot>, songUri: Uri, width: Int, height: Int, title: String,
-        photos: Map<Uri, Uri>,
+        photos: Map<Uri, Uri>, songFromStart: Boolean = false,
     ): Composition {
         // Shot lengths in ms. A clip shorter than its shot gives the rest to the next shot, so cuts stay on time.
         val durs = LongArray(shots.size) { ((shots[it].t1 - shots[it].t0) * 1000).roundToLong() }
@@ -216,7 +221,7 @@ object Renderer {
         }
 
         val totalMs = durs.sum()
-        val songStart = (a.start * 1000).roundToLong()
+        val songStart = if (songFromStart) 0L else (a.start * 1000).roundToLong()
         val song = MediaItem.Builder()
             .setUri(songUri)
             .setClippingConfiguration(

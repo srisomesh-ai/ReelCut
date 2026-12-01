@@ -32,6 +32,17 @@ for f in emu-out/reel_*.mp4 emu-out/timeline.mp4; do
   ffmpeg -v error -y -i "$f" -vf "fps=2,scale=96:-1,tile=10x3" -frames:v 1 -q:v 6 "$f.jpg"
   echo "==B64 $f $(base64 -w0 "$f.jpg")"
 done
+# beat sync: video cuts vs the clicks heard in reel_11 (click track), in ms (0 = cut exactly on the click)
+if [ -f emu-out/reel_11.mp4 ]; then
+  ffmpeg -i emu-out/reel_11.mp4 -vf "select='gt(scene,0.25)',showinfo" -an -f null - 2>&1 | grep -o 'pts_time:[0-9.]*' | cut -d: -f2 > emu-out/cuts11.txt
+  ffmpeg -i emu-out/reel_11.mp4 -af silencedetect=noise=-35dB:d=0.1 -vn -f null - 2>&1 | grep -o 'silence_end: [0-9.]*' | cut -d' ' -f2 > emu-out/clicks11.txt
+  python3 - <<'PY'
+cuts=[float(x) for x in open('emu-out/cuts11.txt') if x.strip()]
+clicks=[float(x) for x in open('emu-out/clicks11.txt') if x.strip()]
+d=sorted(round((c-min(clicks,key=lambda k:abs(k-c)))*1000) for c in cuts) if clicks else []
+print("==SYNC cuts=%d clicks=%d offsets_ms=%s median=%s" % (len(cuts), len(clicks), d, d[len(d)//2] if d else None))
+PY
+fi
 # camera-photo reels in more detail (round circles must stay round)
 for r in 9 10; do
   [ -f emu-out/reel_$r.mp4 ] && ffmpeg -v error -y -i emu-out/reel_$r.mp4 -vf "fps=2,scale=120:-1,tile=6x5" -frames:v 1 -q:v 5 emu-out/cam_$r.jpg && echo "==B64 cam_$r $(base64 -w0 emu-out/cam_$r.jpg)"
