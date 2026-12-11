@@ -4,6 +4,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project(reelcut_whisper C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -17,8 +18,7 @@ endif ()
 
 include(FetchContent)
 FetchContent_Declare(whisper
-    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz)
 FetchContent_MakeAvailable(whisper)
 
 add_library(reelcut_whisper SHARED captions_jni.c)
