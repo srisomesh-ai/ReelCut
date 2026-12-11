@@ -47,6 +47,8 @@ sealed interface Screen {
     data class Setup(val songName: String, val youtube: Boolean = false) : Screen
     /** YouTube song search; [back] = where Back goes (Home or the setup screen). */
     data class YouTube(val back: Screen) : Screen
+    /** Auto captions (owner, 11 Dec 2026); its steps live in CaptionViewModel. */
+    data object Captions : Screen
     /** Timeline editor with project [id] open. */
     data class Editor(val id: String) : Screen
     /** Fine-tune: the shots being edited (not yet applied), the selected one, and the result to go back to. */
@@ -406,6 +408,8 @@ class ReelViewModel(private val app: Application) : AndroidViewModel(app) {
         say("Project deleted")
     }
 
+    fun openCaptions() { screen.value = Screen.Captions }
+
     fun open(item: Library.Item) { screen.value = Screen.Viewer(item) }
 
     fun delete(item: Library.Item) {
@@ -419,7 +423,7 @@ class ReelViewModel(private val app: Application) : AndroidViewModel(app) {
         when (screen.value) {
             // back to the settings (cut speed, shape, title), clips and song kept (owner, 1 Dec)
             is Screen.Working, is Screen.Result -> { job?.cancel(); screen.value = lastSetup ?: Screen.Home }
-            is Screen.Viewer, is Screen.Setup -> screen.value = Screen.Home
+            is Screen.Viewer, is Screen.Setup, Screen.Captions -> screen.value = Screen.Home
             is Screen.YouTube -> {
                 ytJob?.cancel()
                 yt.value = yt.value.copy(downloading = null, searching = false)

@@ -19,6 +19,16 @@ android {
         versionCode = ciVersion
         versionName = "1.0.$ciVersion"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Auto captions: whisper.cpp speech-to-text (phones = arm64, emulator test = x86_64)
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" } }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     // Internal app: the signing key lives in the private repo (keystore/) so every build installs as an update.

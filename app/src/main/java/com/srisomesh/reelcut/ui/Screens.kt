@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.OutlinedTextField
+import com.srisomesh.reelcut.CaptionViewModel
 import com.srisomesh.reelcut.EditorViewModel
 import com.srisomesh.reelcut.engine.Project
 import com.srisomesh.reelcut.engine.ProjectStore
@@ -40,6 +41,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
@@ -107,14 +109,21 @@ private val CardShape = RoundedCornerShape(14.dp)
 
 @UnstableApi
 @Composable
-fun App(vm: ReelViewModel = viewModel(), evm: EditorViewModel = viewModel(), startProject: String? = null) {
+fun App(vm: ReelViewModel = viewModel(), evm: EditorViewModel = viewModel(), cvm: CaptionViewModel = viewModel(), startProject: String? = null) {
     val screen by vm.screen.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     LaunchedEffect(Unit) { evm.messages.collect { snack.showSnackbar(it) } }
+    LaunchedEffect(Unit) { cvm.messages.collect { snack.showSnackbar(it) } }
     LaunchedEffect(startProject) { startProject?.let { vm.openProject(it) } }
     // leaving the editor saves the project first
-    val leave: () -> Unit = { if (screen is Screen.Editor) evm.close { vm.refreshLists() }; vm.back() }
+    val leave: () -> Unit = {
+        // Auto captions goes back one step at a time inside its own screen first
+        if (!(screen is Screen.Captions && cvm.back())) {
+            if (screen is Screen.Editor) evm.close { vm.refreshLists() }
+            vm.back()
+        }
+    }
     BackHandler(enabled = screen !is Screen.Home) { leave() }
 
     Scaffold(
@@ -130,6 +139,7 @@ fun App(vm: ReelViewModel = viewModel(), evm: EditorViewModel = viewModel(), sta
                 is Screen.Result -> ResultScreen(vm, s)
                 is Screen.Viewer -> ViewerScreen(vm, s.item)
                 is Screen.FineTune -> FineTuneScreen(vm, s)
+                Screen.Captions -> CaptionScreen(cvm, onBack = leave, onSaved = { vm.refreshLists() })
                 is Screen.Editor -> {
                     LaunchedEffect(s.id) { evm.open(s.id) }
                     EditorScreen(evm, onBack = leave)
@@ -221,6 +231,20 @@ private fun HomeScreen(vm: ReelViewModel) {
             Column {
                 Text("New project", style = MaterialTheme.typography.titleMedium)
                 Text("Edit by hand on a timeline", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        // Auto captions card (owner, 11 Dec 2026)
+        Row(
+            Modifier.fillMaxWidth().clip(CardShape).background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { vm.openCaptions() }.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Filled.ClosedCaption, null)
+            Column {
+                Text("Auto captions", style = MaterialTheme.typography.titleMedium)
+                Text("Words appear as you speak, the spoken word glows", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -325,7 +349,7 @@ private fun SongChoiceRow(icon: androidx.compose.ui.graphics.vector.ImageVector,
 }
 
 @Composable
-private fun chipColors() = FilterChipDefaults.filterChipColors(
+internal fun chipColors() = FilterChipDefaults.filterChipColors(
     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
 )
