@@ -90,12 +90,13 @@ object Captions {
                 val texts = g.words.map { it.text.uppercase() }
                 fun widthAt(fs: Float) = run {
                     paint.textSize = fs
-                    texts.sumOf { paint.measureText(it).toDouble() }.toFloat() + paint.measureText(" ") * (texts.size - 1)
+                    texts.sumOf { paint.measureText(it).toDouble() }.toFloat() + (paint.measureText(" ") + fs * 0.22f) * (texts.size - 1)
                 }
                 var fs = base
                 while (widthAt(fs * 1.18f) > w * 0.9f && fs > 20f) fs -= 2f
                 paint.textSize = fs
-                val space = paint.measureText(" ")
+                // extra room so the growing spoken word never touches its neighbours
+                val space = paint.measureText(" ") + fs * 0.22f
                 val widths = texts.map { paint.measureText(it) }
                 var x = (w - (widths.sum() + space * (texts.size - 1))) / 2f
                 val y = cy - (paint.descent() + paint.ascent()) / 2
